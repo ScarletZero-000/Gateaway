@@ -1,0 +1,12 @@
+[Unit]
+Description=AM Auto-Render Gateway
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/am-render/gateway.py
+Restart=always
+RestartSec=5
+User=agentuser
+
+[Install]
+WantedBy=multi-user.target

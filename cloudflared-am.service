@@ -1,0 +1,11 @@
+[Unit]
+Description=Cloudflare Tunnel (AM gateway)
+After=network.target am-gateway.service
+
+[Service]
+ExecStart=/usr/local/bin/cloudflared tunnel run --token-file /etc/cloudflared-token.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
