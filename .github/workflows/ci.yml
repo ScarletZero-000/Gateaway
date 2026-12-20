@@ -1,0 +1,31 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Python syntax
+        run: |
+          python3 -m py_compile gateway.py worker.py am_modal.py
+          echo "py OK"
+      - name: Node syntax
+        run: |
+          node --check am.js
+          node --check media-slots.mjs
+          node --check render-media.mjs
+          node --check render-audio.mjs
+          echo "js OK"
+      - name: Secrets scan
+        run: |
+          ! grep -rEn "ibk_[A-Za-z0-9_]{10,}|ibssh_[a-z0-9]{20,}|m_agrevxav[a-z0-9]+" --include="*.py" --include="*.mjs" --include="*.sh" --include="*.md" .
+          echo "no secrets ✅"
