@@ -10,6 +10,7 @@ GW = os.environ.get("GW_URL", "https://render.scarlettganteng.web.id")
 TOKEN = os.environ.get("GW_TOKEN", "")
 NAME = os.environ.get("WORKER_NAME", os.uname().nodename[:20])
 AMDIR = os.environ.get("AM_DIR", "/opt/amr")
+ENGINE_VER = "0.2.2"  # tarball cdn GitHub; _ensure_amdir reinstall kalau beda
 NODEBIN = os.environ.get("NODE_BIN", "/usr/local/bin")
 
 def req(path, data=None, raw=None, method=None, ctype="application/json"):
@@ -84,10 +85,19 @@ def _fetch(path, dest):
         return False
 
 def _ensure_amdir():
-    """Bootstrap /opt/amr kalau belum ada — mirror install-worker.sh (tarball zervida, bukan npm registry)."""
+    """Bootstrap /opt/amr + auto-upgrade kalau versi engine gak match tarball."""
+    global ENGINE_VER
     try:
-        if os.path.exists(os.path.join(AMDIR, "node_modules", "am-render")):
+        want = ENGINE_VER  # tarball cdn = versi ini
+        pj = os.path.join(AMDIR, "node_modules", "am-render", "package.json")
+        have = ""
+        if os.path.exists(pj):
+            try: have = json.load(open(pj)).get("version", "")
+            except Exception: have = ""
+        if have == want:
             return True
+        if have:
+            print(f"[{time.strftime('%H:%M:%S')}] engine upgrade {have or '?'} -> {want}", flush=True)
         os.makedirs(AMDIR, exist_ok=True)
         r = subprocess.run(["bash", "-c",
             "(curl -sL https://raw.githubusercontent.com/ScarletZero-000/Gateaway/main/cdn/am-render-0.2.2.tgz -o /tmp/amr.tgz || true); [ -s /tmp/amr.tgz ] || curl -sL https://am.zervida.my.id/downloads/am-render-0.2.0.tgz -o /tmp/amr.tgz; "
