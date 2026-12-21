@@ -197,6 +197,12 @@ def _run_cmd(cmd, out, spec=None):
             r = subprocess.run(["bash", "-c", cmd2], capture_output=True, text=True, timeout=1800)
             ok = os.path.exists(out) and os.path.getsize(out) > 1000
             print(f"[{time.strftime('%H:%M:%S')}] CF 5xx retry → {'OK' if ok else 'gagal'}", flush=True)
+        elif "Audio source missing" in outp and "--no-audio" not in cmd2:
+            # preset embed audio internal AM (amproj:) yang gak bisa diambil publik → silent render
+            cmd2 = cmd2.replace(" --overwrite", " --no-audio --overwrite", 1)
+            r = subprocess.run(["bash", "-c", cmd2], capture_output=True, text=True, timeout=1800)
+            ok = os.path.exists(out) and os.path.getsize(out) > 1000
+            print(f"[{time.strftime('%H:%M:%S')}] audio-missing fallback (--no-audio) → {'OK' if ok else 'gagal'}", flush=True)
         else:
             break
     return ok, out, (r.stdout + r.stderr)[-800:] if not ok else ""
