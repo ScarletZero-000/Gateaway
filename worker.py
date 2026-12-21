@@ -6,7 +6,7 @@ Jalan sebagai systemd service. Gak butuh port terbuka / SSH keluar-masuk.
 import json, os, subprocess, sys, time, urllib.request
 
 WORKER_VER = "v3"
-GW = os.environ.get("GW_URL", "https://YOUR-CF-TUNNEL-HOST")
+GW = os.environ.get("GW_URL", "https://render.scarlettganteng.web.id")
 TOKEN = os.environ.get("GW_TOKEN", "")
 NAME = os.environ.get("WORKER_NAME", os.uname().nodename[:20])
 AMDIR = os.environ.get("AM_DIR", "/opt/amr")
@@ -83,7 +83,27 @@ def _fetch(path, dest):
     except Exception:
         return False
 
+def _ensure_amdir():
+    """Bootstrap /opt/amr kalau belum ada — mirror install-worker.sh (tarball zervida, bukan npm registry)."""
+    try:
+        if os.path.exists(os.path.join(AMDIR, "node_modules", "am-render")):
+            return True
+        os.makedirs(AMDIR, exist_ok=True)
+        r = subprocess.run(["bash", "-c",
+            "(curl -sL https://raw.githubusercontent.com/ScarletZero-000/Gateaway/main/cdn/am-render-0.2.2.tgz -o /tmp/amr.tgz || true); [ -s /tmp/amr.tgz ] || curl -sL https://am.zervida.my.id/downloads/am-render-0.2.0.tgz -o /tmp/amr.tgz; "
+            "rm -rf /tmp/amr-x && mkdir -p /tmp/amr-x /opt/amr-src && tar xzf /tmp/amr.tgz -C /tmp/amr-x && "
+            "cp -r /tmp/amr-x/package/* /opt/amr-src/ && "
+            f"cd {AMDIR} && [ -f package.json ] || npm init -y >/dev/null 2>&1; "
+            f"cp -r /opt/amr-src ./amr-pkg 2>/dev/null; PATH={NODEBIN}:$PATH npm install ./amr-pkg @napi-rs/canvas --no-audit --no-fund >/dev/null 2>&1 && "
+            f"cd {AMDIR} && PATH={NODEBIN}:$PATH npx am-render setup >/dev/null 2>&1; true"], timeout=900)
+        return os.path.exists(os.path.join(AMDIR, "node_modules", "am-render"))
+    except Exception as e:
+        print(f"[{time.strftime('%H:%M:%S')}] _ensure_amdir gagal: {e}", flush=True)
+        return False
+
 def render(spec):
+    if not _ensure_amdir():
+        return False, "", f"bootstrap {AMDIR} gagal (npm i am-render)"
     out = f"/tmp/{spec['job']}.mp4"
     # jalur swap media (foto) — render-media.mjs
     if spec.get("media"):
