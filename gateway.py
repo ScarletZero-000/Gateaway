@@ -11,6 +11,7 @@ import json, os, subprocess, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 AUDIO_DIR = "/opt/am-render/audio"
+import music_gw
 MEDIA_DIR = "/opt/am-render/media"
 RESULTS = "/opt/am-render/results"
 os.makedirs(RESULTS, exist_ok=True)
@@ -177,10 +178,10 @@ NODE_VPS = ["bash", "-c",
     'npx am-render "{url}" --fps {fps} --resolution {res} {dur} --log-file {logf} --overwrite -o {out}']
 NODE_INSTABOX = ["bash", "-c",
     'ssh -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/ib_kh -p 2222 '
-    'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh '
+    'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh '
     '"cd /data/am-render && npx am-render \'{url}\' --fps {fps} --resolution {res} {dur} --log-file /data/gw_{id}.ndjson --overwrite -o /data/gw_{id}.mp4" && '
     'scp -P 2222 -o UserKnownHostsFile=/tmp/ib_kh '
-    'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh:/data/gw_{id}.mp4 {out}']
+    'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh:/data/gw_{id}.mp4 {out}']
 NODE_MODAL = ["bash", "-c",
     'cd /opt/am-render && ~/.local/bin/modal run am_modal.py::main --url "{url}" '
     '--height {h} --duration-ms {durms} 2>&1 | tail -2']
@@ -404,13 +405,16 @@ def _watch_shard(pid, parts, specs=None):
                 need_rescue = (
                     (st == "failed") or
                     (st == "dispatched" and time.time() - jj.get("dispatched", 0) > 900)
-                ) and retries.get(p_, 0) < 1 and st != "running"
+                ) and retries.get(p_, 0) < 3 and st != "running"
             if need_rescue:
                 retries[p_] = retries.get(p_, 0) + 1
                 spec = dict(specs.get(p_) or {})
                 if spec:
                     spec["id"] = spec["job"] = p_  # id sama → status part di-update balik
                     spec.pop("save_as", None)
+                    # eskalasi: attempt 2+ cuma worker RAM >= 2GB (part berat OOM di box kecil)
+                    if retries[p_] >= 2:
+                        spec["min_ram"] = 2000
                     with LOCK:
                         WORKER_QUEUE.append(spec)
                         JOBS[p_].update(status="dispatched", node="worker:rescue", dispatched=time.time())
@@ -428,7 +432,7 @@ def node_active(name):
     if name == "instabox":
         try:
             k = open(os.path.expanduser("~/.hermes/secrets/instabox.apikey")).read().strip()
-            MID = "YOUR_INSTABOX_MACHINE_ID"
+            MID = "m_agrevxav62xssl66zmn4el4w74"
             hdr = ["-H", f"Authorization: Bearer {k}"]
             st = subprocess.run(["curl", "-s", f"https://api.instabox.sh/v1/machines/{MID}"] + hdr,
                                 capture_output=True, text=True, timeout=15)
@@ -498,13 +502,13 @@ def render_job(job_id, node, p):
         else:  # instabox: scp media+script → render remote → scp balik
             scps = " ".join(f'"{s["file"]}"' for s in swaps)
             cmd_str = (f'scp -P 2222 -o UserKnownHostsFile=/tmp/ib_kh "{mj}" render-media.mjs {scps} '
-                       f'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh:/data/ && '
+                       f'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh:/data/ && '
                        f'ssh -p 2222 -o UserKnownHostsFile=/tmp/ib_kh '
-                       f'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh '
+                       f'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh '
                        f'"cd /data/am-render && node /data/render-media.mjs \'{p["url"]}\' /data/media_{job_id}.json '
                        f'/data/gw_{job_id}.mp4 {resval} {fps_v} {st_v} {du_v} /data/gw_{job_id}.ndjson" && '
                        f'scp -P 2222 -o UserKnownHostsFile=/tmp/ib_kh '
-                       f'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh:/data/gw_{job_id}.mp4 {out}')
+                       f'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh:/data/gw_{job_id}.mp4 {out}')
         open("/tmp/lastcmd.txt", "w").write(cmd_str)
         print(f"[gateway] CMD(media) {node} job={job_id}", flush=True)
         t0 = time.time()
@@ -539,13 +543,13 @@ def render_job(job_id, node, p):
                        f"'{p['url']}' '{af}' '{out}' {resval} {fps_v} {st_v} {du_v} {logf}")
         else:  # instabox: scp audio+script → render remote → scp balik
             cmd_str = (f'scp -P 2222 -o UserKnownHostsFile=/tmp/ib_kh "{af}" render-audio.mjs '
-                       f'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh:/data/ && '
+                       f'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh:/data/ && '
                        f'ssh -p 2222 -o UserKnownHostsFile=/tmp/ib_kh '
-                       f'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh '
+                       f'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh '
                        f'"cd /data/am-render && node /data/render-audio.mjs \'{p["url"]}\' /data/audio_{audio_id}.mp3 '
                        f'/data/gw_{job_id}.mp4 {resval} {fps_v} {st_v} {du_v} /data/gw_{job_id}.ndjson" && '
                        f'scp -P 2222 -o UserKnownHostsFile=/tmp/ib_kh '
-                       f'YOUR_INSTABOX_SSH_USER@ssh.instabox.sh:/data/gw_{job_id}.mp4 {out}')
+                       f'ibssh_5xr67gos6677w5hel3kgv6rjdi@ssh.instabox.sh:/data/gw_{job_id}.mp4 {out}')
         open("/tmp/lastcmd.txt", "w").write(cmd_str)
         print(f"[gateway] CMD(audio) {node} job={job_id}", flush=True)
         t0 = time.time()
@@ -607,6 +611,12 @@ def render_job(job_id, node, p):
                 time.sleep(15)
                 r, ok = _run(cur)
                 print(f"[gateway] CF 5xx retry job={job_id} → {'OK' if ok else 'gagal'}", flush=True)
+            elif "Audio source missing" in outp and "--no-audio" not in cur:
+                # preset embed audio internal AM (amproj:) yang gak bisa diambil publik
+                # → silent render, audio bisa ditempel belakangan via /render audio_url
+                cur = cur.replace(" --overwrite", " --no-audio --overwrite", 1)
+                r, ok = _run(cur)
+                print(f"[gateway] audio-missing fallback (--no-audio) job={job_id} → {'OK' if ok else 'gagal'}", flush=True)
             else:
                 break
         status = "done" if ok else "failed"
@@ -657,8 +667,11 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _send(self, code, obj):
         b = json.dumps(obj).encode()
-        self.send_response(code); self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        try:
+            self.send_response(code); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # client disconnect duluan (timeout bot) — bukan error gateway
 
     def do_GET(self):
         if self.path == "/":
@@ -694,6 +707,11 @@ td,th{{padding:6px 8px;border-bottom:#21262d 1px solid;text-align:left}}
                 return
             except Exception as e:
                 self._send(500, {"error": str(e)}); return
+        if self.path in ("/hd", "/hd/"):
+            b = open("/opt/am-render/www/hd.html", "rb").read()
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+            return
         if self.path == "/workerscript":
             b = open("/opt/am-render/worker.py", "rb").read()
             self.send_response(200); self.send_header("Content-Type", "text/plain")
@@ -711,6 +729,9 @@ td,th{{padding:6px 8px;border-bottom:#21262d 1px solid;text-align:left}}
             else:
                 self._send(404, {"error": "audio not found"})
             return
+        if self.path.startswith("/play/"):
+            if music_gw.handle(self, self.path):
+                return
         if self.path == "/lockprank/audio":
             b = open("/opt/am-render/lockprank-audio.b64", "rb").read()
             self.send_response(200); self.send_header("Content-Type", "text/plain")
@@ -765,6 +786,9 @@ td,th{{padding:6px 8px;border-bottom:#21262d 1px solid;text-align:left}}
             with LOCK:
                 spec = None
                 for _i, _s in enumerate(WORKER_QUEUE):
+                    # rescue eskalasi (min_ram) cuma boleh di-claim worker RAM-nya cukup
+                    if int(_s.get("min_ram") or 0) > wram:
+                        continue
                     # routing 2026-12-18: HD pakai pool penuh kayak render normal.
                     # Worker ke-RAM yang gagal ditangani RESCUE re-queue (bukan di-skip di sini).
                     spec = WORKER_QUEUE.pop(_i)
@@ -851,6 +875,7 @@ td,th{{padding:6px 8px;border-bottom:#21262d 1px solid;text-align:left}}
             if jid is None:
                 try: jid = json.loads(body or b"{}").get("job")
                 except Exception: jid = None
+            ok = False  # default: tanpa query ok=1 → jalur JSON-fail di bawah
             if "ok" in q:
                 # guard blank-render: part <20KB hampir pasti output kosong
                 # (project gagal di-load → engine buang frame abu-abu ±15KB)
@@ -871,7 +896,9 @@ td,th{{padding:6px 8px;border-bottom:#21262d 1px solid;text-align:left}}
                     if jid in JOBS:
                         JOBS[jid].update(status="done" if ok else "failed", elapsed=None,
                                          file=out if ok else None, err=None if ok else "worker file invalid")
-                _log_req(f"WORKER-DONE {jid} ok={ok} bytes={len(body)}")
+            wn = self.headers.get("X-Worker-Name", "?")
+            if ok:
+                _log_req(f"WORKER-DONE {jid} ok={ok} bytes={len(body)} by={wn}")
                 return self._send(200, {"saved": ok})
             try:
                 d = json.loads(body or b"{}")
@@ -881,7 +908,7 @@ td,th{{padding:6px 8px;border-bottom:#21262d 1px solid;text-align:left}}
             with LOCK:
                 if jid in JOBS:
                     JOBS[jid].update(status="failed", err=d.get("err", "worker failed"))
-            _log_req(f"WORKER-FAIL {jid}")
+            _log_req(f"WORKER-FAIL {jid} err={str(d.get('err',''))[:120]}")
             return self._send(200, {"saved": False})
         if self.path.startswith("/audio/upload"):
             length = int(self.headers.get("Content-Length", 0))
